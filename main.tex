@@ -1,0 +1,327 @@
+\documentclass[12pt,a4paper]{article}
+
+% gói ngôn ngữ tiếng việt và font
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+
+% bố cục trang tối ưu cho giới hạn 10 trang
+\usepackage[top=2.2cm, bottom=2.2cm, left=2.1cm, right=2.1cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.15}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+
+% toán học, bảng biểu, đồ thị và mã giả
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+
+% đánh số mục theo bố cục i, ii, iii, iv
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\arabic{subsection}}
+\renewcommand{\thesubsubsection}{\thesubsection.\arabic{subsubsection}}
+\numberwithin{equation}{section}
+\numberwithin{figure}{section}
+\numberwithin{table}{section}
+
+% việt hóa nhãn mã giả
+\floatname{algorithm}{Thuật toán}
+\renewcommand{\algorithmicrequire}{\textbf{Đầu vào:}}
+\renewcommand{\algorithmicensure}{\textbf{Đầu ra:}}
+
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\captionsetup[table]{skip=4pt}
+\begin{document}
+
+% tiêu đề báo cáo gọn gàng
+\section{Đặt vấn đề}
+
+Trong vật lý, hóa học và sinh học, trạng thái của một hệ thống ít khi được cho trực tiếp dưới dạng hàm tường minh mà thường được mô tả qua tốc độ biến thiên của nó theo thời gian. Khi gắn phương trình vi phân mô tả quy luật biến thiên này với trạng thái xuất phát tại thời điểm ban đầu, ta thu được \emph{bài toán giá trị ban đầu} (Initial Value Problem -- IVP). Trên thực tế, phần lớn hiện tượng tự nhiên không dừng ở một biến đơn lẻ mà gồm nhiều đại lượng cùng thay đổi và tương tác qua lại, dẫn đến các \emph{hệ phương trình vi phân} có tính phi tuyến mạnh. Ngoại trừ một số mô hình lý tưởng hóa (như phân rã phóng xạ hay phương trình Logistic), đa số hệ IVP thực tế không thể tìm nghiệm giải tích bằng tay; do đó, xây dựng các phương pháp số để tính xấp xỉ nghiệm trực tiếp từ hệ gốc là yêu cầu tất yếu trong tính toán khoa học.
+
+Khi mở rộng các phương pháp số quen thuộc từ một phương trình sang hệ IVP, hai thách thức thực tiễn nổi lên rất rõ:
+\begin{itemize}
+    \item \textbf{Chi phí của phương pháp ẩn trên hệ phi tuyến:} Các phương pháp ẩn như Euler ngược hay phương pháp hình thang có ưu thế ổn định tuyệt đối, nhưng với hệ nhiều ẩn phi tuyến lại buộc phải giải một hệ phương trình đại số phi tuyến ở mọi bước thời gian, làm chi phí tính toán tăng vọt.
+    \item \textbf{Hạn chế bảo toàn tính chất vật lý dài hạn:} Phương pháp hiện bậc cao phổ biến nhất là Runge--Kutta bậc bốn (RK4) dạng vector cho độ chính xác rất tốt ở ngắn hạn, nhưng vì xấp xỉ đồng nhất mọi thành phần của vector nghiệm nên vẫn làm suy hao dần năng lượng và biên độ khi mô phỏng các hệ cơ học bảo toàn trên miền thời gian dài.
+\end{itemize}
+
+Từ hai vấn đề trên, báo cáo này tập trung hệ thống hóa cơ sở toán học của các phương pháp giải hệ IVP, đối chiếu \emph{cách tiếp cận đơn giản} (Simple Approach) với \emph{cách tiếp cận theo từng thành phần} (Component Approach -- đại diện là phương pháp symplectic Velocity Verlet), đồng thời cài đặt và kiểm chứng định lượng hiệu quả của từng phương pháp thông qua thực nghiệm mô phỏng.
+
+\section{Giải hệ phương trình giá trị ban đầu}
+
+\subsection{Cơ sở lý thuyết}
+
+\paragraph{Bài toán IVP đơn và hệ IVP.}
+Một bài toán giá trị ban đầu cấp một đối với hàm vô hướng $y(t)$ có dạng:
+\begin{equation}
+    \frac{dy}{dt} = f(t, y), \quad t > 0, \qquad y(0) = \alpha.
+    \label{eq:ivp_scalar}
+\end{equation}
+Nếu hàm vế phải $f(t,y)$ phụ thuộc tuyến tính theo $y$ (ví dụ bài toán phân rã phóng xạ $y' = -ry$ có nghiệm $y(t)=\alpha e^{-rt}$), bài toán là tuyến tính; ngược lại là phi tuyến (ví dụ phương trình Logistic $y' = ry(1-y)$). Về mặt toán học, điều kiện ban đầu $y(0)=\alpha$ cố định điểm xuất phát để chọn ra một đường cong nghiệm duy nhất trong họ nghiệm của phương trình vi phân; về mặt tính toán số, nó cung cấp giá trị khởi tạo $y_0 = \alpha$ cho quá trình tính truy hồi trên khoảng hữu hạn $0 \le t \le T$. Một khái niệm quan trọng gắn với hành vi dài hạn là \emph{trạng thái dừng} $y = Y$ thỏa mãn $f(t,Y)=0$, được gọi là ổn định tiệm cận nếu mọi nghiệm khởi phát gần $Y$ đều hội tụ về $Y$ khi $t \to \infty$ (chẳng hạn $y=0$ của phân rã phóng xạ hay $y=1$ của Logistic).
+
+Khi hệ gồm $n$ đại lượng tương tác lẫn nhau, bài toán được mở rộng thành hệ IVP cấp một dạng vector:
+\begin{equation}
+    \frac{d\mathbf{y}}{dt} = \mathbf{f}(t, \mathbf{y}), \quad t > 0, \qquad \mathbf{y}(0) = \boldsymbol{\alpha},
+    \label{eq:ivp_system}
+\end{equation}
+trong đó $\mathbf{y}(t) = (y_1, \dots, y_n)^T$, $\mathbf{f} = (f_1, \dots, f_n)^T$ và $\boldsymbol{\alpha} = (\alpha_1, \dots, \alpha_n)^T$. Cấu trúc \eqref{eq:ivp_system} đủ tổng quát để bao quát cả các phương trình vi phân cấp cao thông qua việc đặt thêm biến phụ (như đặt vận tốc $v = y'$ cho phương trình chuyển động cấp hai).
+
+\paragraph{Tổng quan các phương pháp số nền tảng cho một phương trình.}
+Để giải số \eqref{eq:ivp_scalar} trên $[0, T]$, ta rời rạc hóa miền thời gian thành lưới đều $t_j = jk$ ($j=0,1,\dots,M$) với bước tính $k = T/M$. Từ khai triển Taylor, đạo hàm được xấp xỉ bởi các công thức sai phân hữu hạn như sai phân tiến $y'(t_j) = \frac{y(t_{j+1})-y(t_j)}{k} + \tau_j$ (sai số cắt cụt $\tau_j = O(k)$), sai phân lùi ($\tau_j = O(k)$) hay sai phân trung tâm $y'(t_j) = \frac{y(t_{j+1})-y(t_{j-1})}{2k} + \tau_j$ ($\tau_j = O(k^2)$). Thay đạo hàm bằng sai phân hoặc tích phân hai vế phương trình trên $[t_j, t_{j+1}]$ rồi áp dụng cầu phương số cho ta các lược đồ cơ bản:
+
+\begin{itemize}
+    \item \textbf{Euler thuận (hiện, bậc 1):} Dùng sai phân tiến, $y_{j+1} = y_j + k f(t_j, y_j)$. Chi phí mỗi bước thấp, sai số toàn cục $O(k)$, nhưng chỉ ổn định có điều kiện (với bài toán thử nghiệm $y'=-ry$, cần $k < 2/r$).
+    \item \textbf{Euler ngược (ẩn, bậc 1):} Dùng sai phân lùi tại $t_{j+1}$, $y_{j+1} = y_j + k f(t_{j+1}, y_{j+1})$. Có cùng sai số toàn cục $O(k)$ nhưng đạt ổn định tuyệt đối (A-stable), phù hợp với bài toán cứng, đổi lại phải giải phương trình đại số tại mỗi bước.
+    \item \textbf{Phương pháp hình thang (ẩn, bậc 2):} Tích phân phương trình trên $[t_j, t_{j+1}]$ và xấp xỉ bằng quy tắc hình thang, $y_{j+1} = y_j + \frac{k}{2}[f(t_j, y_j) + f(t_{j+1}, y_{j+1})]$. Đạt sai số toàn cục $O(k^2)$ và ổn định tuyệt đối, song vẫn mang chi phí của phương pháp ẩn.
+    \item \textbf{Họ Runge--Kutta hiện (RK2, RK4):} Kết hợp nhiều lần đánh giá hàm vế phải trong một bước tính để nâng bậc chính xác mà vẫn giữ tính hiện. Nổi bật nhất là \emph{RK4 cổ điển} với sai số toàn cục $O(k^4)$ và vùng ổn định rộng hơn Euler thuận ($k < \lambda/r$, với $\lambda \approx 2{,}785$):
+    \begin{equation}
+        y_{j+1} = y_j + \frac{1}{6}(k_1 + 2k_2 + 2k_3 + k_4),
+        \label{eq:rk4_scalar}
+    \end{equation}
+    trong đó $k_1 = kf(t_j,y_j)$, $k_2 = kf(t_j+\frac{k}{2}, y_j+\frac{k_1}{2})$, $k_3 = kf(t_j+\frac{k}{2}, y_j+\frac{k_2}{2})$ và $k_4 = kf(t_{j+1}, y_j+k_3)$.
+\end{itemize}
+
+Một lược đồ sai phân chỉ đảm bảo \emph{hội tụ} về nghiệm chính xác khi $k \to 0$ nếu đồng thời thỏa mãn hai điều kiện: \emph{tính nhất quán} (sai số cắt cụt tiến về $0$ khi $k \to 0$) và \emph{tính ổn định} (sai số không bị khuếch đại qua các bước lặp).
+
+\subsection{Các cách tiếp cận giải hệ IVP}
+
+\paragraph{Hai mô hình hệ IVP điển hình.}
+\begin{enumerate}
+    \item \textbf{Mô hình dịch tễ Kermack--McKendrick (SIR):} Xây dựng từ định luật tác dụng khối lượng cho ba nhóm dân số dễ nhiễm $S(t)$, đang mắc bệnh $I(t)$ và đã hồi phục $R(t)$ với các hằng số tốc độ $a, b > 0$:
+    \begin{equation}
+        \frac{dS}{dt} = -aSI, \qquad \frac{dI}{dt} = aSI - bI, \qquad \frac{dR}{dt} = bI.
+        \label{eq:sir}
+    \end{equation}
+    Hệ \eqref{eq:sir} là hệ phi tuyến do chứa số hạng tích $SI$, đồng thời thỏa mãn định luật bảo toàn tổng dân số $\frac{d(S+I+R)}{dt} = 0 \Rightarrow S(t)+I(t)+R(t) = S_0+I_0+R_0 = N$.
+    \item \textbf{Định luật II Newton và bài toán con lắc đơn:} Chuyển động của vật khối lượng $m$ dưới tác dụng lực $F(t,y,y')$ tuân theo phương trình cấp hai $m y'' = F(t,y,y')$ với $y(0)=\alpha$, $y'(0)=\beta$. Đặt biến phụ vận tốc $v = y'$, phương trình được chuyển về hệ cấp một $y' = v$ và $v' = \frac{1}{m}F(t,y,v)$. Riêng với con lắc đơn chiều dài $l$ trong trường trọng lực $g$, phương trình góc lệch $l\theta'' = -g\sin\theta$ quy về hệ phi tuyến:
+    \begin{equation}
+        \theta' = v, \qquad v' = -\frac{g}{l}\sin\theta.
+        \label{eq:pendulum}
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Cách tiếp cận đơn giản (Simple Approach) và khó khăn của phương pháp ẩn.}
+Theo cách tiếp cận đơn giản, mọi công thức số của bài toán một phương trình được mở rộng trực tiếp sang dạng vector cho hệ \eqref{eq:ivp_system}, chẳng hạn với $\mathbf{f}_j = \mathbf{f}(t_j, \mathbf{y}_j)$:
+\begin{align*}
+    \text{Euler thuận:}\quad &\mathbf{y}_{j+1} = \mathbf{y}_j + k\mathbf{f}_j, \\
+    \text{Hình thang:}\quad &\mathbf{y}_{j+1} = \mathbf{y}_j + \frac{k}{2}(\mathbf{f}_j + \mathbf{f}_{j+1}), \\
+    \text{RK4 cổ điển:}\quad &\mathbf{y}_{j+1} = \mathbf{y}_j + \frac{1}{6}(\mathbf{k}_1 + 2\mathbf{k}_2 + 2\mathbf{k}_3 + \mathbf{k}_4).
+\end{align*}
+Bậc sai số toàn cục (xét theo từng thành phần vector) và các tính chất ổn định vẫn giữ nguyên. Tuy nhiên, khác biệt về chi phí giữa phương pháp hiện và ẩn trở nên rất lớn đối với hệ nhiều biến. Ở phương pháp ẩn, ẩn số $\mathbf{y}_{j+1}$ xuất hiện ở cả hai vế; với hệ phi tuyến, tại mỗi bước tính ta buộc phải giải một hệ phương trình đại số phi tuyến kích thước $n$, thường bằng phương pháp Newton kèm theo tính ma trận Jacobian và giải nhiều hệ phương trình tuyến tính. Vì vậy, các bộ giải hệ IVP thường ưu tiên phương pháp hiện bất cứ khi nào tính ổn định cho phép.
+
+\paragraph{Cách tiếp cận theo từng thành phần (Component Approach) và Velocity Verlet.}
+Hạn chế của RK4 dạng vector là xấp xỉ tất cả thành phần của $\mathbf{y}$ theo cùng một lược đồ, bỏ qua cấu trúc đặc thù của hệ cơ học $my'' = F(y)$ (với lực chỉ phụ thuộc vị trí), tương đương hệ $y' = v$, $v' = \frac{1}{m}F(y)$. Nếu áp dụng quy tắc hình thang cho hệ này, ta thu được hệ ẩn:
+\begin{equation}
+    y_{j+1} = y_j + \frac{k}{2}(v_j + v_{j+1}), \qquad v_{j+1} = v_j + \frac{k}{2m}\bigl[F(y_j) + F(y_{j+1})\bigr].
+    \label{eq:trap_mech}
+\end{equation}
+Để khử tính ẩn, ta ước lượng tạm vận tốc $v_{j+1}$ trong phương trình vị trí bằng Euler thuận $v_{j+1} \approx v_j + \frac{k}{m}F(y_j)$, rồi thay vào phương trình thứ nhất của \eqref{eq:trap_mech}. Kết quả thu được \emph{phương pháp Velocity Verlet}:
+\begin{align}
+    y_{j+1} &= y_j + k v_j + \frac{k^2}{2m} F(y_j), \label{eq:verlet_y} \\
+    v_{j+1} &= v_j + \frac{k}{2m} \bigl[F(y_j) + F(y_{j+1})\bigr]. \label{eq:verlet_v}
+\end{align}
+Nhờ cập nhật tuần tự $y_{j+1}$ trước rồi mới tính $F(y_{j+1})$ và cập nhật $v_{j+1}$, Velocity Verlet là phương pháp \emph{hiện}, chỉ cần đánh giá hàm lực $F$ đúng một lần mỗi bước (bằng $1/4$ so với RK4) và đạt sai số toàn cục bậc hai $O(k^2)$.
+
+\paragraph{Tính Symplectic, hàm Hamiltonian và sai lệch pha.}
+Với bài toán con lắc đơn \eqref{eq:pendulum}, nhân hai vế của $l\theta'' = -g\sin\theta$ với $\theta'$ rồi chuyển vế, ta có:
+\begin{equation}
+    l\theta''\theta' + g\sin\theta \cdot \theta' = 0 \iff \frac{d}{dt}\left[\frac{1}{2}l(\theta')^2 + g(1-\cos\theta)\right] = 0.
+    \label{eq:ham_deriv}
+\end{equation}
+Suy ra \emph{hàm Hamiltonian} (cơ năng trên một đơn vị khối lượng) của con lắc luôn là hằng số dọc theo nghiệm chính xác:
+\begin{equation}
+    H(\theta, \theta') = \frac{1}{2}l(\theta')^2 + g(1 - \cos\theta).
+    \label{eq:hamiltonian}
+\end{equation}
+Xét trong không gian pha $(\theta, v)$, nghiệm đúng của hệ cơ học bảo toàn vạch nên một quỹ đạo khép kín ứng với $H$ không đổi. Velocity Verlet thuộc lớp \emph{phương pháp symplectic} --- lớp lược đồ bảo toàn cấu trúc hình học của không gian pha sau mỗi bước cập nhật. Nhờ tính chất này, sai số năng lượng của Velocity Verlet bị chặn chặt trong một dải hẹp quanh giá trị chính xác thay vì trôi đơn điệu về $0$ như RK4. Đánh đổi lại, phương pháp symplectic bậc hai vẫn tồn tại một sai lệch nhỏ về chu kỳ dao động, khiến vị trí góc $\theta(t)$ bị lệch pha dần qua hàng nghìn chu kỳ; sai lệch này có thể giảm bằng cách thu nhỏ $k$ nhưng không triệt tiêu hoàn toàn.
+
+\subsection{Thuật toán}
+
+Để triển khai thực nghiệm so sánh, Thuật toán~\ref{alg:rk4} và Thuật toán~\ref{alg:verlet} mô tả quy trình cài đặt cho hai phương pháp trọng tâm là RK4 dạng vector và Velocity Verlet (lược đồ Euler thuận được cài đặt tương tự như bước $\mathbf{y}_{j+1} = \mathbf{y}_j + k\mathbf{f}(t_j,\mathbf{y}_j)$ để làm mốc đối chiếu).
+
+\begin{algorithm}[H]
+\caption{Phương pháp Runge--Kutta bậc 4 cổ điển dạng vector (RK4)}
+\label{alg:rk4}
+\begin{algorithmic}[1]
+\Require Hàm vế phải $\mathbf{f}(t, \mathbf{y})$, điều kiện ban đầu $\mathbf{y}_0 = \boldsymbol{\alpha}$, miền thời gian $[0, T]$, bước tính $k$.
+\Ensure Chuỗi mốc thời gian $\{t_j\}_{j=0}^M$ và nghiệm xấp xỉ $\{\mathbf{y}_j\}_{j=0}^M$.
+\State $M \gets \lfloor T / k \rfloor$; $t_0 \gets 0$; $\mathbf{y}_0 \gets \boldsymbol{\alpha}$
+\For{$j = 0, 1, \dots, M-1$}
+    \State $\mathbf{k}_1 \gets k\,\mathbf{f}(t_j, \mathbf{y}_j)$
+    \State $\mathbf{k}_2 \gets k\,\mathbf{f}\!\left(t_j + \frac{k}{2},\; \mathbf{y}_j + \frac{1}{2}\mathbf{k}_1\right)$
+    \State $\mathbf{k}_3 \gets k\,\mathbf{f}\!\left(t_j + \frac{k}{2},\; \mathbf{y}_j + \frac{1}{2}\mathbf{k}_2\right)$
+    \State $\mathbf{k}_4 \gets k\,\mathbf{f}(t_j + k,\; \mathbf{y}_j + \mathbf{k}_3)$
+    \State $\mathbf{y}_{j+1} \gets \mathbf{y}_j + \frac{1}{6}(\mathbf{k}_1 + 2\mathbf{k}_2 + 2\mathbf{k}_3 + \mathbf{k}_4)$
+    \State $t_{j+1} \gets t_j + k$
+\EndFor
+\State \Return $\{t_j\}_{j=0}^M, \{\mathbf{y}_j\}_{j=0}^M$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Phương pháp Velocity Verlet cho hệ cơ học $m y'' = F(y)$}
+\label{alg:verlet}
+\begin{algorithmic}[1]
+\Require Hàm gia tốc $a(y) = F(y)/m$, điều kiện đầu $(y_0, v_0)$, miền thời gian $[0, T]$, bước tính $k$.
+\Ensure Chuỗi mốc thời gian $\{t_j\}_{j=0}^M$, vị trí $\{y_j\}_{j=0}^M$ và vận tốc $\{v_j\}_{j=0}^M$.
+\State $M \gets \lfloor T / k \rfloor$; $t_0 \gets 0$; $a_0 \gets a(y_0)$
+\For{$j = 0, 1, \dots, M-1$}
+    \State $y_{j+1} \gets y_j + k v_j + \frac{1}{2}k^2 a_j$ \Comment{Cập nhật vị trí mới}
+    \State $a_{j+1} \gets a(y_{j+1})$ \Comment{Đánh giá hàm lực duy nhất 1 lần/bước}
+    \State $v_{j+1} \gets v_j + \frac{k}{2}(a_j + a_{j+1})$ \Comment{Cập nhật vận tốc mới}
+    \State $t_{j+1} \gets t_j + k$
+\EndFor
+\State \Return $\{t_j\}_{j=0}^M, \{y_j\}_{j=0}^M, \{v_j\}_{j=0}^M$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Thực nghiệm}
+
+\subsection{Môi trường và dữ liệu thử nghiệm}
+
+Chương trình thực nghiệm (\texttt{experiments.py}) được tự cài đặt bằng \textbf{Python 3.14.3} với thư viện \textbf{NumPy 2.5.5} và \textbf{Matplotlib 3.11.2} trên máy \textbf{Windows 11 64-bit}, CPU \textbf{Intel Core Ultra 7 255H} (16 nhân, 16 luồng) và \textbf{32 GB RAM}. Thời gian thực thi được đo bằng \texttt{time.perf\_counter()} theo giá trị trung vị sau một lượt chạy làm nóng. Dữ liệu thử nghiệm gồm hai bài toán phi tuyến từ Mục~II:
+\begin{itemize}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+    \item \textbf{Bài toán 1 -- Con lắc đơn (trọng tâm):} Hệ~\eqref{eq:pendulum} với $l = 1$, $g = 1$, $\theta(0) = \pi/4 \approx 0{,}785398\text{ rad}$, $v(0) = 0$, $T = 10\,000$ ($>1\,530$ chu kỳ). Năng lượng chính xác theo~\eqref{eq:hamiltonian} là $H_0 = 1 - \sqrt{2}/2 \approx 0{,}292893$; chu kỳ phi tuyến chính xác tính bằng thuật toán AGM đạt $T_{\mathrm{cx}} \approx 6{,}534345$.
+    \item \textbf{Bài toán 2 -- Mô hình dịch tễ SIR (bổ trợ):} Hệ~\eqref{eq:sir} với $a = 0{,}0005$, $b = 0{,}2$, $S_0 = 990$, $I_0 = 10$, $R_0 = 0$ ($N = 1\,000$), mô phỏng trên $T = 60$ ngày với bước $k = 0{,}1$ ($M = 600$ bước).
+\end{itemize}
+
+\subsection{Mô tả thực nghiệm}
+
+Thực nghiệm gồm ba kịch bản đối chiếu giữa cách tiếp cận đơn giản (Euler thuận, RK4 vector theo Thuật toán~\ref{alg:rk4}) và cách tiếp cận theo thành phần (Velocity Verlet theo Thuật toán~\ref{alg:verlet}):
+\begin{enumerate}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+    \item \textbf{Đối sánh dài hạn ($k = 0{,}5$):} Chạy RK4 và Velocity Verlet trên $[0, 10\,000]$ ($M = 20\,000$) để quan sát ngắn hạn $[0, 40]$ và dài hạn $[9\,060, 10\,000]$; chạy thêm Euler thuận ở $k = 0{,}5$ để ghi nhận phát tán.
+    \item \textbf{Khảo sát hội tụ theo bước tính:} Chạy RK4 và Velocity Verlet tại $k \in \{0{,}5;\; 0{,}1;\; 0{,}05\}$ ($M$ tương ứng $20\,000$; $100\,000$; $200\,000$) để kiểm tra tốc độ giảm sai số năng lượng và lệch pha.
+    \item \textbf{Mô hình SIR ($k = 0{,}1$):} Giải~\eqref{eq:sir} bằng RK4 vector, xác định đỉnh dịch $I_{\max}$ và độ lệch bảo toàn dân số.
+\end{enumerate}
+
+Các đại lượng đánh giá gồm: biên độ cực đại $\max_{[9060,10000]}|\theta(t_j)|$; sai số $\max_j|H(t_j)-H_0|$ và $H(10\,000)$; chu kỳ đo $\widehat{T}$ từ các điểm đổi dấu tăng ($\theta_j \le 0 < \theta_{j+1}$) nội suy tuyến tính; số lần gọi hàm và thời gian chạy (ms); cùng sai số dân số $\max_j|(S_j+I_j+R_j)-1\,000|$.
+
+\subsection{Phân tích kết quả}
+
+Bảng~\ref{tab:pendulum_results} tổng hợp đầy đủ các chỉ số đo được cho Bài toán~1 trên $[0, 10\,000]$ ($H_0 \approx 0{,}292893$, $T_{\mathrm{cx}} \approx 6{,}5343$).
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả định lượng trên bài toán con lắc đơn ($T = 10\,000$, $H_0 \approx 0{,}292893$, $T_{\mathrm{cx}} \approx 6{,}5343$).}
+\label{tab:pendulum_results}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}l c c c c c r r@{}}
+\toprule
+Phương pháp & $k$ & $\max_{[9060,10^4]}|\theta|$ & $\max|H-H_0|$ & $H(10\,000)$ & Chu kỳ $\widehat{T}$ & Số lần gọi & T.gian (ms) \\
+\midrule
+Euler thuận     & 0{,}50 & 62\,633{,}6192 & 23{,}8570        & 22{,}6712 & Phát tán    & 20\,000  & 31{,}22 \\
+\midrule
+RK4 vector      & 0{,}50 & 0{,}128545     & 2{,}8731e$-$01   & 0{,}005581 & 6{,}3487$^*$ & 80\,000  & 156{,}82 \\
+Velocity Verlet & 0{,}50 & 0{,}785371     & 1{,}7421e$-$02   & 0{,}292503 & 6{,}4705    & 20\,001  & 9{,}28 \\
+\midrule
+RK4 vector      & 0{,}10 & 0{,}784975     & 3{,}2530e$-$04   & 0{,}292568 & 6{,}5342    & 400\,000 & 754{,}93 \\
+Velocity Verlet & 0{,}10 & 0{,}785398     & 6{,}9650e$-$04   & 0{,}292869 & 6{,}5318    & 100\,001 & 48{,}49 \\
+\midrule
+RK4 vector      & 0{,}05 & 0{,}785385     & 1{,}0183e$-$05   & 0{,}292883 & 6{,}5343    & 800\,000 & 1\,515{,}17 \\
+Velocity Verlet & 0{,}05 & 0{,}785398     & 1{,}7412e$-$04   & 0{,}292891 & 6{,}5337    & 200\,001 & 95{,}51 \\
+\bottomrule
+\end{tabular}
+\begin{flushleft}
+\scriptsize $^*$ Tại $k=0{,}50$, biên độ RK4 bị tắt dần nên chu kỳ dao động tức thời co ngắn từ $6{,}5319$ (giai đoạn đầu) xuống $6{,}2916$ (giai đoạn cuối).
+\end{flushleft}
+\end{table}
+
+\paragraph{Hiện tượng mất ổn định của Euler thuận ($k = 0{,}5$).}
+Dù chỉ gọi hàm một lần mỗi bước, Euler thuận mất ổn định rất nhanh: tại $t = 8{,}00$, góc lệch đã vượt ngưỡng $|\theta| > \pi$; đến $t = 40$ đạt $\max|\theta| = 98{,}2130\text{ rad}$ và $H(40) = 8{,}2955$; cuối miền $T = 10\,000$ vọt lên $62\,633{,}6192\text{ rad}$ với $H(10\,000) = 22{,}6712$ (sai lệch gấp hơn $80$ lần $H_0$).
+
+\paragraph{So sánh biên độ, năng lượng và quỹ đạo pha tại $k = 0{,}5$.}
+Hình~\ref{fig:pendulum_theta} cho thấy trong $[0, 40]$, cả RK4 lẫn Velocity Verlet đều bám sát biên độ $\pm\pi/4$ và chỉ lệch pha nhẹ. Tuy nhiên, trên $[9\,060, 10\,000]$, RK4 bị tiêu hao năng lượng nhân tạo làm biên độ tụt gần $84\%$ xuống $0{,}128545\text{ rad}$ và kéo chu kỳ cuối kỳ xuống $6{,}2916$ (sát chu kỳ tuyến tính $2\pi \approx 6{,}2832$). Ngược lại, Velocity Verlet giữ biên độ $0{,}785371\text{ rad}$ (sai khác dưới $0{,}004\%$ so với $\pi/4 \approx 0{,}785398$).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.84\textwidth]{figures/fig_pendulum_theta.pdf}
+    \caption{So sánh góc lệch $\theta(t)$ giữa RK4 cổ điển và Velocity Verlet ở bước $k = 0{,}5$ trong giai đoạn đầu (a) và dài hạn (b).}
+    \label{fig:pendulum_theta}
+\end{figure}
+
+Nguyên nhân thể hiện rõ trên Hình~\ref{fig:pendulum_energy}: Hamiltonian của RK4 suy giảm đơn điệu từ $H_0 \approx 0{,}292893$ về $H(10\,000) = 0{,}005581$ (mất $98{,}1\%$ cơ năng, $\max|H - H_0| = 0{,}287312$). Nhờ bảo toàn cấu trúc symplectic, năng lượng của Velocity Verlet dao động tuần hoàn bị chặn sát dưới $H_0$ với sai số tối đa $0{,}017421$ và $H(10\,000) = 0{,}292503$ (khung phóng đại Hình~\ref{fig:pendulum_energy}b). Trong không gian pha $(\theta, v)$ (Hình~\ref{fig:pendulum_phase}a), quỹ đạo RK4 xoắn ốc co vào gốc $(0,0)$, còn Velocity Verlet tạo thành vòng khép kín ổn định bám sát đường đẳng năng lượng $H = H_0$.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.88\textwidth]{figures/fig_pendulum_energy.pdf}
+    \caption{Diễn biến hàm Hamiltonian $H(t)$ của RK4 và Velocity Verlet tại $k = 0{,}5$ trên toàn miền $[0, 10\,000]$ (a) và cận cảnh $[9\,060, 10\,000]$ (b).}
+    \label{fig:pendulum_energy}
+\end{figure}
+
+\paragraph{Ảnh hưởng của bước tính $k$ và hiệu năng.}
+Khi giảm $k$ xuống $0{,}1$ và $0{,}05$, Hình~\ref{fig:pendulum_phase}b khẳng định đúng bậc hội tụ lý thuyết: sai số năng lượng cực đại của RK4 giảm theo $O(k^4)$ (đạt $1{,}0183 \times 10^{-5}$ tại $k = 0{,}05$), còn Velocity Verlet giảm theo $O(k^2)$ (giảm đúng $4{,}0$ lần mỗi lần chia đôi $k$, từ $1{,}7421 \times 10^{-2}$ xuống $6{,}9650 \times 10^{-4}$ và $1{,}7412 \times 10^{-4}$). Độ lệch chu kỳ $|\widehat{T} - T_{\mathrm{cx}}|$ của Verlet cũng giảm từ $6{,}3826 \times 10^{-2}$ ($k=0{,}5$) xuống $6{,}2796 \times 10^{-4}$ ($k=0{,}05$), trong khi RK4 đạt $4{,}5070 \times 10^{-6}$. Đáng chú ý, nhờ chỉ tính lực $1$ lần mỗi bước ($M+1$ lần gọi), Velocity Verlet chạy nhanh hơn RK4 từ \textbf{15{,}6 đến 16{,}9 lần} trên mọi bước $k$.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.88\textwidth]{figures/fig_pendulum_phase.pdf}
+    \caption{Quỹ đạo không gian pha $(\theta, v)$ tại $k = 0{,}5$ (a) và sự hội tụ sai số năng lượng theo bước tính $k$ (b).}
+    \label{fig:pendulum_phase}
+\end{figure}
+
+\paragraph{Kết quả mô hình dịch tễ SIR.}
+Với hệ phi tuyến không bảo toàn cơ năng SIR (Hình~\ref{fig:sir}a), RK4 vector tại $k = 0{,}1$ ($2\,400$ lần gọi $\mathbf{f}$, $4{,}93\text{ ms}$) cho thấy dịch đạt đỉnh $I_{\max} = 237{,}5036$ người tại $t = 16{,}5$ ngày rồi giảm về $I(60) = 0{,}9556$ (với $S(60) = 106{,}2390$ và $R(60) = 892{,}8054$). Hình~\ref{fig:sir}b xác nhận sai số bảo toàn tổng dân số $\max_j|(S_j+I_j+R_j)-1\,000|$ đạt $1{,}5916 \times 10^{-12}$, nằm trong giới hạn làm tròn số thực 64-bit.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.86\textwidth]{figures/fig_sir.pdf}
+    \caption{Diễn biến dịch bệnh mô hình SIR bằng RK4 với $k = 0{,}1$ (a) và sai số bảo toàn tổng dân số theo thời gian (b).}
+    \label{fig:sir}
+\end{figure}
+
+\section{Làm được gì và chưa làm được gì?}
+
+\subsection{Những kết quả đạt được}
+
+Báo cáo đã hoàn thành mạch phân tích xuyên suốt từ nền tảng bài toán giá trị ban đầu đơn, mở rộng sang hệ IVP phi tuyến, đến triển khai thực nghiệm đối chiếu các chiến lược giải số. Bảng~\ref{tab:summary} tổng hợp đặc trưng cốt lõi của năm phương pháp trọng tâm đã khảo sát.
+
+\begin{table}[H]
+\centering
+\caption{Tổng hợp và so sánh các phương pháp số giải hệ IVP.}
+\label{tab:summary}
+\small
+\begin{tabularx}{\textwidth}{>{\bfseries}l c c c X}
+\toprule
+Phương pháp & Lược đồ & Sai số toàn cục & Ổn định & Đặc điểm khi áp dụng cho hệ IVP \\
+\midrule
+Euler thuận & Hiện & $O(k)$ & Có điều kiện & Dễ cài đặt, chi phí mỗi bước thấp nhưng độ chính xác kém và nhanh mất ổn định khi bước tính lớn. \\
+Euler ngược & Ẩn & $O(k)$ & Tuyệt đối & Phù hợp bài toán cứng, nhưng phải giải hệ phi tuyến (Newton + Jacobian) ở mỗi bước. \\
+Hình thang & Ẩn & $O(k^2)$ & Tuyệt đối & Cân bằng tốt độ chính xác và tính ổn định, song chi phí tính toán cao với hệ lớn, phi tuyến. \\
+RK4 cổ điển & Hiện & $O(k^4)$ & Có điều kiện & Rất chính xác ở ngắn và trung hạn, dễ viết dạng vector (4 lần tính $\mathbf{f}$/bước), nhưng làm tiêu hao năng lượng dài hạn. \\
+Velocity Verlet & Hiện (Symplectic) & $O(k^2)$ & Bảo toàn cấu trúc pha & Xử lý riêng vị trí và vận tốc (chỉ 1 lần tính lực/bước), giữ năng lượng ổn định rất lâu nhưng còn sai lệch pha nhỏ. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Cụ thể, nhóm đã đạt được ba mục tiêu chính:
+\begin{itemize}
+    \item Làm rõ bản chất sự đánh đổi giữa bậc chính xác, tính ổn định và chi phí tính toán khi chuyển từ phương trình đơn sang hệ IVP, giải thích được vì sao phương pháp hiện thường được ưu tiên cho hệ phi tuyến không cứng.
+    \item Xây dựng, cài đặt thành công các thuật toán RK4 dạng vector và Velocity Verlet bằng chương trình tự viết, kiểm chứng định lượng trên cả hệ dịch tễ SIR (bảo toàn tổng dân số) lẫn hệ cơ học con lắc đơn trong thời gian dài ($T = 10\,000$).
+    \item Chứng minh rõ bằng số liệu và đồ thị rằng bậc sai số cắt cụt cao không phải tiêu chí duy nhất: Velocity Verlet dù chỉ đạt $O(k^2)$ vẫn vượt trội RK4 ($O(k^4)$) về bảo toàn hàm Hamiltonian và tốc độ tính toán trên bài toán cơ học bảo toàn.
+\end{itemize}
+
+\subsection{Hạn chế và hướng mở rộng}
+
+\subsubsection{Điểm yếu nội tại và hướng mở rộng của các phương pháp số}
+\begin{itemize}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+    \item \textbf{Euler thuận và RK4 (Simple Approach):} Đều chỉ ổn định có điều kiện nên khi gặp bài toán cứng buộc phải dùng bước tính $k$ rất nhỏ. Riêng RK4 tuy đạt sai số toàn cục $O(k^4)$ nhưng không bảo toàn cấu trúc hình học của hệ cơ học, dẫn đến biên độ và hàm Hamiltonian suy hao dần khi mô phỏng dài hạn (tại $k = 0{,}50$, năng lượng giảm còn $H(10\,000) = 0{,}005581$, tiêu hao $98{,}1\%$ so với $H_0$).
+    \item \textbf{Euler ngược và Hình thang (phương pháp ẩn):} Đạt ổn định tuyệt đối nhưng chi phí tính toán tăng vọt trên hệ phi tuyến nhiều ẩn do phải giải hệ phương trình đại số phi tuyến (lặp Newton kèm tính ma trận Jacobian) tại mọi bước thời gian.
+    \item \textbf{Velocity Verlet (Symplectic):} Bảo toàn tốt dải năng lượng dài hạn nhưng vẫn tồn tại sai lệch pha tích lũy qua nhiều chu kỳ (chu kỳ đo thực nghiệm đạt $\widehat{T} = 6{,}4705$ ở $k = 0{,}50$; $6{,}5318$ ở $k = 0{,}10$ và $6{,}5337$ ở $k = 0{,}05$ so với $T_{\mathrm{cx}} \approx 6{,}5343$). Bên cạnh đó, công thức~\eqref{eq:verlet_y}--\eqref{eq:verlet_v} chỉ áp dụng trực tiếp khi lực $F(y)$ phụ thuộc vị trí, chưa xử lý trực tiếp hệ có lực cản phụ thuộc vận tốc $F(t, y, v)$.
+    \item \textbf{Hướng mở rộng thuật toán:} Kết hợp bước tính thích nghi (adaptive step size như RKF45), họ phương pháp ẩn chuyên dụng cho hệ cứng (như BDF), hoặc các lược đồ symplectic bậc cao hơn (như Yoshida bậc 4) để vừa bảo toàn năng lượng vừa giảm mạnh sai lệch pha.
+\end{itemize}
+
+\subsubsection{Giới hạn phạm vi bài báo cáo và thực nghiệm của nhóm}
+\begin{itemize}\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+    \item Thực nghiệm hiện tại mới dừng ở bước tính $k$ cố định trên hai mô hình mẫu ít biến (con lắc đơn và mô hình dịch tễ SIR).
+    \item Nhóm chưa trực tiếp cài đặt và đo hiệu năng nhóm phương pháp ẩn (Newton--Jacobian) trên một hệ IVP cứng cụ thể, cũng như chưa mở rộng sang hệ cơ học nhiều vật tương tác (như hệ lò xo liên kết).
+\end{itemize}
+
+\end{document}
